@@ -3,6 +3,7 @@ package kr.pubnotice
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Calendar
 
 data class Source(val id: String, val name: String, var url: String, var enabled: Boolean)
 
@@ -78,6 +79,25 @@ object Prefs {
         val arr = JSONArray()
         list.forEach { arr.put(it) }
         sp(c).edit().putString("keywords", arr.toString()).apply()
+    }
+
+    fun intervalMin(c: Context): Int = sp(c).getInt("interval", 30)
+    fun setIntervalMin(c: Context, v: Int) = sp(c).edit().putInt("interval", v).apply()
+    fun startHour(c: Context): Int = sp(c).getInt("startHour", 0)
+    fun endHour(c: Context): Int = sp(c).getInt("endHour", 0)
+    fun setWindow(c: Context, s: Int, e: Int) =
+        sp(c).edit().putInt("startHour", s).putInt("endHour", e).apply()
+
+    /** 지금이 확인 시간대 안인지. 시작=종료이면 하루 종일. 자정을 넘기는 시간대도 지원. */
+    fun inWindow(c: Context): Boolean {
+        val h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val s = startHour(c)
+        val e = endHour(c)
+        return when {
+            s == e -> true
+            s < e -> h >= s && h < e
+            else -> h >= s || h < e
+        }
     }
 
     fun hasBaseline(c: Context, id: String) = sp(c).contains("seen2_$id")

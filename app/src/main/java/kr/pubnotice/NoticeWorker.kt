@@ -13,6 +13,7 @@ import java.util.concurrent.TimeUnit
 class NoticeWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
     override fun doWork(): Result {
         return try {
+            if (!Prefs.inWindow(applicationContext)) return Result.success()
             Checker.run(applicationContext)
             Result.success()
         } catch (e: Exception) {
@@ -23,12 +24,13 @@ class NoticeWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params)
 
 object Scheduler {
     fun start(c: Context) {
-        val req = PeriodicWorkRequestBuilder<NoticeWorker>(30, TimeUnit.MINUTES)
+        val minutes = maxOf(15, Prefs.intervalMin(c)).toLong()
+        val req = PeriodicWorkRequestBuilder<NoticeWorker>(minutes, TimeUnit.MINUTES)
             .setConstraints(
                 Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
             )
             .build()
         WorkManager.getInstance(c)
-            .enqueueUniquePeriodicWork("notice-check", ExistingPeriodicWorkPolicy.KEEP, req)
+            .enqueueUniquePeriodicWork("notice-check", ExistingPeriodicWorkPolicy.UPDATE, req)
     }
 }

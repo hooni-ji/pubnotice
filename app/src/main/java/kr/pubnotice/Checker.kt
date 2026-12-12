@@ -41,8 +41,8 @@ object Checker {
         return out.values.toList()
     }
 
-    fun matches(title: String, keywords: List<String>): Boolean =
-        keywords.any { it.isNotBlank() && title.contains(it.trim(), ignoreCase = true) }
+    fun matchedKeyword(title: String, keywords: List<String>): String? =
+        keywords.firstOrNull { it.isNotBlank() && title.contains(it.trim(), ignoreCase = true) }
 
     /** 켜진 기관을 모두 확인하고 새 키워드 공지가 있으면 알림을 보냅니다. 결과 요약을 돌려줍니다. */
     fun run(c: Context): String {
@@ -62,9 +62,16 @@ object Checker {
                 val seen = Prefs.seen(c, s.id)
                 var hits = 0
                 for (n in list) {
-                    if (seen.add(n.link) && baseline && matches(n.title, keywords)) {
-                        Notifier.show(c, "[${s.name}] 새 공지", n.title, n.link, n.link.hashCode())
-                        hits++
+                    if (seen.add(n.link) && baseline) {
+                        val kw = matchedKeyword(n.title, keywords)
+                        if (kw != null) {
+                            val sub = "키워드 '$kw' · 눌러서 공지 보기"
+                            Notifier.show(
+                                c, "[${s.name}] ${n.title}", sub, n.link, n.link.hashCode(),
+                                "${n.title}\n\n$sub", s.url
+                            )
+                            hits++
+                        }
                     }
                 }
                 Prefs.saveSeen(c, s.id, seen)

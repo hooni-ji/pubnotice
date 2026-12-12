@@ -12,7 +12,10 @@ import android.text.InputType
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.Spinner
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -98,6 +101,54 @@ class MainActivity : Activity() {
         root.addView(addRow)
         refreshKeywords()
 
+        // ---- 자동 확인 시간 ----
+        root.addView(header("자동 확인 시간"))
+        root.addView(hint("확인 간격과 확인할 시간대를 정합니다. 안드로이드 절전 때문에 정확한 시각보다 조금 늦을 수 있어요. (최소 15분)"))
+        val intervals = listOf(15, 30, 60, 120, 180, 360, 720, 1440)
+        val labels = intervals.map {
+            when {
+                it < 60 -> "${it}분마다"
+                it < 1440 -> "${it / 60}시간마다"
+                else -> "하루 1번"
+            }
+        }
+        val spInterval = Spinner(this)
+        spInterval.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, labels)
+        spInterval.setSelection(intervals.indexOf(Prefs.intervalMin(this)).coerceAtLeast(1))
+        spInterval.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                val m = intervals[pos]
+                if (m != Prefs.intervalMin(this@MainActivity)) {
+                    Prefs.setIntervalMin(this@MainActivity, m)
+                    Scheduler.start(this@MainActivity)
+                }
+            }
+            override fun onNothingSelected(p: AdapterView<*>?) {}
+        }
+        root.addView(spInterval)
+
+        root.addView(hint("확인할 시간대 (시작과 종료가 같으면 하루 종일 확인합니다)"))
+        val winRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val spStart = hourSpinner(Prefs.startHour(this))
+        val spEnd = hourSpinner(Prefs.endHour(this))
+        val saveWindow = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                Prefs.setWindow(this@MainActivity, spStart.selectedItemPosition, spEnd.selectedItemPosition)
+            }
+            override fun onNothingSelected(p: AdapterView<*>?) {}
+        }
+        spStart.onItemSelectedListener = saveWindow
+        spEnd.onItemSelectedListener = saveWindow
+        winRow.addView(spStart)
+        val tilde = TextView(this)
+        tilde.text = "  ~  "
+        winRow.addView(tilde)
+        winRow.addView(spEnd)
+        root.addView(winRow)
+
         // ---- 도구 ----
         root.addView(header("확인 / 설정"))
         root.addView(button("지금 확인하기") { runNow() })
@@ -166,6 +217,15 @@ class MainActivity : Activity() {
             row.addView(del)
             kwBox.addView(row)
         }
+    }
+
+    private fun hourSpinner(selected: Int): Spinner {
+        val sp = Spinner(this)
+        sp.adapter = ArrayAdapter(
+            this, android.R.layout.simple_spinner_dropdown_item, (0..23).map { "${it}시" }
+        )
+        sp.setSelection(selected.coerceIn(0, 23))
+        return sp
     }
 
     private fun header(t: String): View {
