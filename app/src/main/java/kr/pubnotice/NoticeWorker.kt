@@ -13,7 +13,9 @@ import java.util.concurrent.TimeUnit
 class NoticeWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
     override fun doWork(): Result {
         return try {
-            if (!Prefs.inWindow(applicationContext)) return Result.success()
+            if (!Prefs.notifyEnabled(applicationContext) || !Prefs.inWindow(applicationContext)) {
+                return Result.success()
+            }
             Checker.run(applicationContext)
             Result.success()
         } catch (e: Exception) {

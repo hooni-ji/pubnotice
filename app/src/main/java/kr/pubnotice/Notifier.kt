@@ -7,27 +7,48 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Icon
+import android.media.AudioAttributes
 import android.net.Uri
+import android.provider.Settings
 
 object Notifier {
-    private const val CH = "notices"
+    private const val PREFIX = "notices"
 
-    fun ensureChannel(c: Context) {
+    /** 선택한 알림음마다 채널 ID가 달라집니다. (안드로이드는 만든 뒤 채널 소리를 앱이 바꿀 수 없어서) */
+    fun ensureChannel(c: Context): String {
         val nm = c.getSystemService(NotificationManager::class.java)
-        if (nm.getNotificationChannel(CH) == null) {
-            nm.createNotificationChannel(
-                NotificationChannel(CH, "공지 알림", NotificationManager.IMPORTANCE_HIGH)
-            )
+        val key = Prefs.sound(c)
+        val id = PREFIX + "_" + Integer.toHexString(key.hashCode())
+
+        for (ch in nm.notificationChannels) {
+            if (ch.id.startsWith(PREFIX) && ch.id != id) nm.deleteNotificationChannel(ch.id)
         }
+        if (nm.getNotificationChannel(id) == null) {
+            val ch = NotificationChannel(id, "공지 알림", NotificationManager.IMPORTANCE_HIGH)
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            when (key) {
+                "" -> ch.setSound(Settings.System.DEFAULT_NOTIFICATION_URI, attrs)
+                "silent" -> ch.setSound(null, null)
+                else -> ch.setSound(Uri.parse(key), attrs)
+            }
+            nm.createNotificationChannel(ch)
+        }
+        return id
     }
 
-    fun show(c: Context, title: String, text: String, url: String, id: Int, bigText: String = text, boardUrl: String? = null) {
-        ensureChannel(c)
+    fun show(
+        c: Context, title: String, text: String, url: String, id: Int,
+        bigText: String = text, boardUrl: String? = null
+    ) {
+        val channel = ensureChannel(c)
         val nm = c.getSystemService(NotificationManager::class.java)
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val pi = PendingIntent.getActivity(c, id, intent, flags)
-        val builder = Notification.Builder(c, CH)
+        val builder = Notification.Builder(c, channel)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(title)
             .setContentText(text)

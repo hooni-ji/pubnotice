@@ -46,7 +46,9 @@ object Checker {
 
     /** 켜진 기관을 모두 확인하고 새 키워드 공지가 있으면 알림을 보냅니다. 결과 요약을 돌려줍니다. */
     fun run(c: Context): String {
+        if (!Prefs.notifyEnabled(c)) return "알림이 꺼져 있습니다. 메인 화면에서 알림을 켜 주세요."
         val keywords = Prefs.keywords(c)
+        val excludes = Prefs.excludes(c)
         val sb = StringBuilder()
         var any = false
         for (s in Prefs.sources(c)) {
@@ -64,12 +66,13 @@ object Checker {
                 for (n in list) {
                     if (seen.add(n.link) && baseline) {
                         val kw = matchedKeyword(n.title, keywords)
-                        if (kw != null) {
+                        if (kw != null && matchedKeyword(n.title, excludes) == null) {
                             val sub = "키워드 '$kw' · 눌러서 공지 보기"
                             Notifier.show(
                                 c, "[${s.name}] ${n.title}", sub, n.link, n.link.hashCode(),
                                 "${n.title}\n\n$sub", s.url
                             )
+                            History.add(c, s.name, n.title, n.link, kw)
                             hits++
                         }
                     }

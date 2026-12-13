@@ -8,7 +8,7 @@
         android:allowBackup="true"
         android:icon="@android:drawable/ic_popup_reminder"
         android:label="공공기관 공지알림"
-        android:theme="@android:style/Theme.Material.Light.DarkActionBar"
+        android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="true">
 
         <activity
@@ -19,5 +19,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity android:name=".HistoryActivity" android:exported="false" />
+        <activity android:name=".SourcesActivity" android:exported="false" />
+        <activity android:name=".KeywordsActivity" android:exported="false" />
+        <activity android:name=".SoundActivity" android:exported="false" />
+        <activity android:name=".ScheduleActivity" android:exported="false" />
     </application>
 </manifest>
