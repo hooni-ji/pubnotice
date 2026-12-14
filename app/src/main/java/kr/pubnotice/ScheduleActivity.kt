@@ -72,6 +72,26 @@ class ScheduleActivity : Activity() {
         card2.addView(row, Ui.matchWrap(this, 8))
         content.addView(card2, Ui.matchWrap(this, 14))
 
+        val card3 = Ui.card(this)
+        card3.addView(Ui.text(this, "마감일 알림", 19f, true))
+        card3.addView(
+            Ui.text(this, "공지 제목·본문에서 신청 마감일을 추정해, 마감이 가까워지면 한 번 더 알려줍니다. (추정이라 틀릴 수 있어요)", 13f, false, Ui.GRAY)
+        )
+        val dlValues = listOf(0, 1, 2, 3)
+        val dlLabels = listOf("사용 안 함", "마감 1일 전부터", "마감 2일 전부터", "마감 3일 전부터")
+        val spDl = Spinner(this)
+        spDl.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, dlLabels)
+        spDl.setSelection(dlValues.indexOf(Prefs.deadlineDays(this)).coerceAtLeast(0))
+        spDl.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                Prefs.setDeadlineDays(this@ScheduleActivity, dlValues[pos])
+            }
+
+            override fun onNothingSelected(p: AdapterView<*>?) {}
+        }
+        card3.addView(spDl, Ui.matchWrap(this, 8))
+        content.addView(card3, Ui.matchWrap(this, 14))
+
         content.addView(
             Ui.smallButton(this, "배터리 최적화 설정 열기 (제한 없음 권장)", Ui.GRAY) {
                 startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))

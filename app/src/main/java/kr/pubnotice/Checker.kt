@@ -2,6 +2,7 @@ package kr.pubnotice
 
 import android.content.Context
 import org.jsoup.Jsoup
+import java.time.LocalDate
 
 data class Notice(val title: String, val link: String)
 
@@ -12,8 +13,15 @@ object Checker {
     // 게시글 상세 링크로 보이는 주소 패턴
     private val POST = Regex(
         "((mode|act|dk_mode|dk_act)=view|[?&](idx|seq|no|id|wr_id|list_no|nttId|nttSn|articleNo|bdId|boardSeq|bbsSeq|pidx|bno|b_idx|dk_idx)=\\d+" +
-            "|/(view|read|detail)(/|\\.|\\?|$)|/\\d{3,}(\\?|$))",
+            "|/(view|read|detail)(/|\\.|\\?|$)|artclView|/\\d{3,}(\\?|$))",
         RegexOption.IGNORE_CASE
+    )
+
+    private val BODY_SELECTORS = listOf(
+        "#bo_v_con", ".bo_v_con", ".board_view", ".bbs_view", ".view_content", ".view_con",
+        ".view-content", ".boardview", ".tbl_view", ".board-view", ".article-view", ".view_cont",
+        ".cont_view", ".txt_view", ".bd_view", ".artclView", ".bbs-view", "#bo_v", "article",
+        ".view", "#contents", "#content", ".contents", ".content"
     )
 
     /** 게시판 목록 페이지에서 공지 제목과 링크를 추출합니다 (사이트 구조 자동 인식). */
@@ -41,14 +49,89 @@ object Checker {
         return out.values.toList()
     }
 
+    /** 공지 상세 페이지에서 본문 텍스트를 추정해 가져옵니다. (사이트마다 달라 정확하지 않을 수 있음) */
+    fun fetchBody(url: String): String {
+        val doc = Jsoup.connect(url).userAgent(UA).timeout(15000).followRedirects(true).get()
+        doc.select("script,style,nav,header,footer,form,select,.gnb,.lnb,#gnb,#lnb,.snb,.location,.breadcrumb,.paging,.pagination,.btn_area,.btnArea").remove()
+        for (sel in BODY_SELECTORS) {
+            val e = doc.selectFirst(sel) ?: continue
+            val t = e.text().replace(Regex("\\s+"), " ").trim()
+            if (t.length >= 40) return t.take(2000)
+        }
+        val body = doc.body() ?: return ""
+        return body.text().replace(Regex("\\s+"), " ").trim().take(2000)
+    }
+
     fun matchedKeyword(title: String, keywords: List<String>): String? =
         keywords.firstOrNull { it.isNotBlank() && title.contains(it.trim(), ignoreCase = true) }
+
+    private fun onFail(c: Context, s: Source) {
+        val since = Prefs.markFail(c, s.id)
+        val hours = (System.currentTimeMillis() - since) / 3600000L
+        if (hours >= 12 && !Prefs.failNotified(c, s.id)) {
+            Notifier.warn(
+                c, "⚠ [${s.name}] 공지를 읽지 못하고 있어요",
+                "${hours}시간 넘게 읽지 못했습니다. 사이트 주소가 바뀌었는지 [기관 수정/등록]에서 확인해 주세요.",
+                ("fail" + s.id).hashCode()
+            )
+            Prefs.setFailNotified(c, s.id)
+        }
+    }
+
+    private fun notifyNotice(c: Context, s: Source, n: Notice, kw: String) {
+        // 게시글 상세 주소를 알 수 있을 때만 본문을 가져옵니다.
+        val body: String = if (n.link == s.url) {
+            "-"
+        } else {
+            try {
+                fetchBody(n.link)
+            } catch (e: Exception) {
+                ""
+            }
+        }
+        val bodyText = if (body == "-") "" else body
+        val dl = Deadline.find(n.title + " " + bodyText, LocalDate.now())
+
+        val sub = "키워드 '$kw' · 눌러서 공지 보기"
+        val dlText = if (dl != null) "마감(추정) ${Deadline.format(dl)}" else ""
+        val big = StringBuilder()
+        big.append(n.title).append("\n\n").append(sub)
+        if (dlText.isNotEmpty()) big.append("\n").append(dlText)
+        if (bodyText.isNotEmpty()) big.append("\n\n").append(bodyText.take(200))
+
+        Notifier.show(
+            c, "[${s.name}] ${n.title}",
+            if (dlText.isNotEmpty()) "$sub · $dlText" else sub,
+            n.link, n.link.hashCode(), big.toString(), s.url
+        )
+        History.add(c, s.name, n.title, n.link, kw, body.take(2000), dl?.toEpochDay() ?: 0L)
+    }
+
+    /** 마감이 가까운 공지를 다시 한 번 알려줍니다. */
+    private fun checkDeadlines(c: Context) {
+        val days = Prefs.deadlineDays(c)
+        if (days <= 0) return
+        val today = LocalDate.now().toEpochDay()
+        for (item in History.all(c)) {
+            if (item.deadlineDay <= 0L || item.reminded) continue
+            val left = item.deadlineDay - today
+            if (left in 0L..days.toLong()) {
+                val label = if (left == 0L) "오늘" else if (left == 1L) "내일" else "${left}일 뒤"
+                Notifier.show(
+                    c, "⏰ 마감 임박 · [${item.source}] ${item.title}",
+                    "마감(추정) $label (${Deadline.format(LocalDate.ofEpochDay(item.deadlineDay))})",
+                    item.link, ("dl" + item.id).hashCode()
+                )
+                History.markReminded(c, item.id)
+            }
+        }
+    }
 
     /** 켜진 기관을 모두 확인하고 새 키워드 공지가 있으면 알림을 보냅니다. 결과 요약을 돌려줍니다. */
     fun run(c: Context): String {
         if (!Prefs.notifyEnabled(c)) return "알림이 꺼져 있습니다. 메인 화면에서 알림을 켜 주세요."
-        val keywords = Prefs.keywords(c)
-        val excludes = Prefs.excludes(c)
+        val globalKw = Prefs.keywords(c)
+        val globalEx = Prefs.excludes(c)
         val sb = StringBuilder()
         var any = false
         for (s in Prefs.sources(c)) {
@@ -57,22 +140,21 @@ object Checker {
             try {
                 val list = fetch(s.url)
                 if (list.isEmpty()) {
+                    onFail(c, s)
                     sb.append("${s.name}: 공지 목록을 찾지 못했습니다. 주소를 확인해 주세요.\n")
                     continue
                 }
+                Prefs.clearFail(c, s.id)
+                val kws = if (s.keywords.isNotEmpty()) s.keywords else globalKw
+                val exs = globalEx + s.excludes
                 val baseline = Prefs.hasBaseline(c, s.id)
                 val seen = Prefs.seen(c, s.id)
                 var hits = 0
                 for (n in list) {
                     if (seen.add(n.link) && baseline) {
-                        val kw = matchedKeyword(n.title, keywords)
-                        if (kw != null && matchedKeyword(n.title, excludes) == null) {
-                            val sub = "키워드 '$kw' · 눌러서 공지 보기"
-                            Notifier.show(
-                                c, "[${s.name}] ${n.title}", sub, n.link, n.link.hashCode(),
-                                "${n.title}\n\n$sub", s.url
-                            )
-                            History.add(c, s.name, n.title, n.link, kw)
+                        val kw = matchedKeyword(n.title, kws)
+                        if (kw != null && matchedKeyword(n.title, exs) == null) {
+                            notifyNotice(c, s, n, kw)
                             hits++
                         }
                     }
@@ -84,8 +166,13 @@ object Checker {
                     sb.append("${s.name}: 공지 ${list.size}건 확인 (처음이라 기준만 저장, 이후 새 글부터 알림)\n")
                 }
             } catch (e: Exception) {
+                onFail(c, s)
                 sb.append("${s.name}: 접속 실패 (${e.javaClass.simpleName})\n")
             }
+        }
+        try {
+            checkDeadlines(c)
+        } catch (e: Exception) {
         }
         if (!any) sb.append("알림을 받을 기관이 선택되지 않았습니다.\n")
         return sb.toString().trim()

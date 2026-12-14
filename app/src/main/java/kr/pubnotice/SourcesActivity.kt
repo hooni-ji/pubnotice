@@ -2,7 +2,6 @@ package kr.pubnotice
 
 import android.app.Activity
 import android.app.AlertDialog
-import android.graphics.Color
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
@@ -22,7 +21,7 @@ class SourcesActivity : Activity() {
         content.addView(
             Ui.text(
                 this,
-                "공지사항 '목록' 페이지 주소를 등록하세요. 스위치로 기관별 확인을 켜고 끌 수 있고, [테스트]로 공지가 제대로 읽히는지 확인할 수 있어요.",
+                "공지사항 '목록' 페이지 주소를 등록하세요. 스위치로 기관별 확인을 켜고 끄고, [테스트]로 공지가 제대로 읽히는지, [키워드]로 이 기관만의 키워드를 정할 수 있어요.",
                 13f, false, Ui.GRAY
             ),
             Ui.matchWrap(this)
@@ -45,6 +44,10 @@ class SourcesActivity : Activity() {
         listBox = LinearLayout(this)
         listBox.orientation = LinearLayout.VERTICAL
         content.addView(listBox, Ui.matchWrap(this, 6))
+    }
+
+    override fun onResume() {
+        super.onResume()
         render()
     }
 
@@ -74,24 +77,70 @@ class SourcesActivity : Activity() {
             card.addView(head)
 
             val url = Ui.text(this, s.url, 12f, false, Ui.GRAY)
-            url.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 8))
+            url.setPadding(0, Ui.dp(this, 4), 0, Ui.dp(this, 4))
             card.addView(url)
+
+            val kwSummary = if (s.keywords.isEmpty()) "키워드: 공통 키워드 사용" else "키워드: ${s.keywords.joinToString(", ")}"
+            val exSummary = if (s.excludes.isEmpty()) "" else " · 제외: ${s.excludes.joinToString(", ")}"
+            card.addView(Ui.text(this, kwSummary + exSummary, 12f, false, Ui.BLUE))
+
+            val since = Prefs.failSince(this, s.id)
+            if (since > 0L && s.enabled) {
+                val h = (System.currentTimeMillis() - since) / 3600000L
+                val msg = if (h < 1) "⚠ 읽기 실패 중 (방금부터)" else "⚠ 읽기 실패 중 (${h}시간째)"
+                card.addView(Ui.text(this, msg, 12f, true, Ui.RED))
+            }
 
             val btns = LinearLayout(this)
             btns.orientation = LinearLayout.HORIZONTAL
             fun addBtn(label: String, color: Int, action: () -> Unit) {
                 val b = Ui.smallButton(this, label, color, action)
+                b.textSize = 13f
                 val p = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                p.marginEnd = Ui.dp(this, 6)
+                p.marginEnd = Ui.dp(this, 5)
                 btns.addView(b, p)
             }
             addBtn("테스트", Ui.BLUE) { testSource(s) }
+            addBtn("키워드", Ui.GREEN) { keywordDialog(s) }
             addBtn("수정", Ui.GRAY) { editDialog(s) }
             addBtn("삭제", Ui.RED) { confirmDelete(s) }
-            card.addView(btns)
+            card.addView(btns, Ui.matchWrap(this, 8))
 
             listBox.addView(card, Ui.matchWrap(this, 10))
         }
+    }
+
+    private fun parseList(t: String): List<String> =
+        t.split(",", "，", "\n").map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+
+    private fun keywordDialog(s: Source) {
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.setPadding(Ui.dp(this, 20), Ui.dp(this, 10), Ui.dp(this, 20), 0)
+
+        box.addView(Ui.text(this, "알림 키워드 (쉼표로 구분)\n비워두면 공통 키워드를 사용합니다.", 13f, false, Ui.GRAY))
+        val kw = EditText(this)
+        kw.hint = "예: 체험, 프로그램"
+        kw.setText(s.keywords.joinToString(", "))
+        box.addView(kw)
+
+        val h2 = Ui.text(this, "제외 키워드 (쉼표로 구분)\n공통 제외 키워드에 더해서 적용됩니다.", 13f, false, Ui.GRAY)
+        h2.setPadding(0, Ui.dp(this, 14), 0, 0)
+        box.addView(h2)
+        val ex = EditText(this)
+        ex.hint = "예: 휴관, 마감"
+        ex.setText(s.excludes.joinToString(", "))
+        box.addView(ex)
+
+        AlertDialog.Builder(this)
+            .setTitle("${s.name} 키워드")
+            .setView(box)
+            .setPositiveButton("저장") { _, _ ->
+                Prefs.setSourceKeywords(this, s.id, parseList(kw.text.toString()), parseList(ex.text.toString()))
+                render()
+            }
+            .setNegativeButton("취소", null)
+            .show()
     }
 
     private fun editDialog(src: Source?) {

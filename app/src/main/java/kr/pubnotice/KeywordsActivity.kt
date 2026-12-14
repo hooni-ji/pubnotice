@@ -19,7 +19,7 @@ class KeywordsActivity : Activity() {
         content.addView(
             section(
                 "✅ 알림 받을 키워드",
-                "공지 제목에 이 단어가 하나라도 들어 있으면 알림을 보냅니다.",
+                "공지 제목에 이 단어가 하나라도 들어 있으면 알림을 보냅니다. 기관마다 따로 정하려면 [기관 수정/등록]의 [키워드] 버튼을 쓰세요.",
                 { Prefs.keywords(this) }, { Prefs.saveKeywords(this, it) }, Ui.GREEN
             ),
             Ui.matchWrap(this)
