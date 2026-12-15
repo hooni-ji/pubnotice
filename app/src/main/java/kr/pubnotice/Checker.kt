@@ -78,17 +78,21 @@ object Checker {
         }
     }
 
-    private fun notifyNotice(c: Context, s: Source, n: Notice, kw: String) {
-        // 게시글 상세 주소를 알 수 있을 때만 본문을 가져옵니다.
-        val body: String = if (n.link == s.url) {
-            "-"
-        } else {
-            try {
-                fetchBody(n.link)
-            } catch (e: Exception) {
-                ""
-            }
+    /** 게시글 상세 주소를 알 수 있을 때만 본문을 가져옵니다. ("-" = 미리보기 미지원, "" = 가져오기 실패) */
+    private fun loadBody(s: Source, n: Notice): String {
+        if (n.link == s.url) return "-"
+        return try {
+            fetchBody(n.link)
+        } catch (e: Exception) {
+            ""
         }
+    }
+
+    /** '본 공지' 기록용 키. 상세 주소를 모르는 게시판은 제목으로 구분합니다. */
+    private fun seenKey(s: Source, n: Notice): String = if (n.link == s.url) "js:" + n.title else n.link
+
+    private fun notifyNotice(c: Context, s: Source, n: Notice, kw: String) {
+        val body = loadBody(s, n)
         val bodyText = if (body == "-") "" else body
         val dl = Deadline.find(n.title + " " + bodyText, LocalDate.now())
 
@@ -127,6 +131,63 @@ object Checker {
         }
     }
 
+    /** 지금 올라와 있는 공지 중 현재 키워드에 맞는 것을 알림 내역에 추가합니다. (알림은 보내지 않습니다) */
+    fun scanExisting(c: Context): String {
+        val globalKw = Prefs.keywords(c)
+        val globalEx = Prefs.excludes(c)
+        val have = HashSet<String>()
+        for (x in History.all(c)) have.add(x.link + "\n" + x.title)
+        val sb = StringBuilder()
+        var matched = 0
+        var added = 0
+        var any = false
+        for (s in Prefs.sources(c)) {
+            if (!s.enabled) continue
+            any = true
+            try {
+                val list = fetch(s.url)
+                if (list.isEmpty()) {
+                    sb.append("${s.name}: 공지 목록을 읽지 못했습니다.\n")
+                    continue
+                }
+                val kws = if (s.keywords.isNotEmpty()) s.keywords else globalKw
+                val exs = globalEx + s.excludes
+                var m = 0
+                var a = 0
+                for (n in list) {
+                    val kw = matchedKeyword(n.title, kws) ?: continue
+                    if (matchedKeyword(n.title, exs) != null) continue
+                    m++
+                    val key = n.link + "\n" + n.title
+                    if (have.contains(key)) continue
+                    have.add(key)
+                    val body = loadBody(s, n)
+                    val bodyText = if (body == "-") "" else body
+                    val dl = Deadline.find(n.title + " " + bodyText, LocalDate.now())
+                    History.add(c, s.name, n.title, n.link, kw, body.take(2000), dl?.toEpochDay() ?: 0L)
+                    a++
+                }
+                // 지금 목록의 공지는 '본 공지'로 기록해, 이후에는 새로 올라온 글만 알림을 보냅니다.
+                val seen = Prefs.seen(c, s.id)
+                for (n in list) seen.add(seenKey(s, n))
+                Prefs.saveSeen(c, s.id, seen)
+                Prefs.clearFail(c, s.id)
+                matched += m
+                added += a
+                if (m > 0) sb.append("${s.name}: 일치 ${m}건 (내역에 새로 추가 ${a}건)\n")
+            } catch (e: Exception) {
+                sb.append("${s.name}: 접속 실패 (${e.javaClass.simpleName})\n")
+            }
+        }
+        if (!any) return "확인할 기관이 선택되지 않았습니다."
+        val head = if (matched == 0) {
+            "현재 올라와 있는 공지 중 키워드에 맞는 공지가 없습니다."
+        } else {
+            "키워드에 맞는 기존 공지 ${matched}건을 찾았고, 알림 내역에 ${added}건을 새로 추가했습니다. (알림은 보내지 않았어요)"
+        }
+        return head + "\n\n" + sb.toString().trim()
+    }
+
     /** 켜진 기관을 모두 확인하고 새 키워드 공지가 있으면 알림을 보냅니다. 결과 요약을 돌려줍니다. */
     fun run(c: Context): String {
         if (!Prefs.notifyEnabled(c)) return "알림이 꺼져 있습니다. 메인 화면에서 알림을 켜 주세요."
@@ -151,7 +212,7 @@ object Checker {
                 val seen = Prefs.seen(c, s.id)
                 var hits = 0
                 for (n in list) {
-                    if (seen.add(n.link) && baseline) {
+                    if (seen.add(seenKey(s, n)) && baseline) {
                         val kw = matchedKeyword(n.title, kws)
                         if (kw != null && matchedKeyword(n.title, exs) == null) {
                             notifyNotice(c, s, n, kw)

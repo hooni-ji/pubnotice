@@ -6,7 +6,9 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.graphics.drawable.Icon
+import android.media.RingtoneManager
 import android.media.AudioAttributes
 import android.net.Uri
 import android.provider.Settings
@@ -40,6 +42,19 @@ object Notifier {
         return id
     }
 
+    fun soundLabel(c: Context): String {
+        val key = Prefs.sound(c)
+        return when (key) {
+            "" -> "기본 알림음"
+            "silent" -> "무음"
+            else -> try {
+                RingtoneManager.getRingtone(c, Uri.parse(key))?.getTitle(c) ?: "선택한 소리"
+            } catch (e: Exception) {
+                "선택한 소리"
+            }
+        }
+    }
+
     fun show(
         c: Context, title: String, text: String, url: String, id: Int,
         bigText: String = text, boardUrl: String? = null
@@ -49,7 +64,8 @@ object Notifier {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val pi = PendingIntent.getActivity(c, id, intent, FLAGS)
         val builder = Notification.Builder(c, channel)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_stat_notice)
+            .setColor(Color.parseColor("#1E2A4A"))
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().setBigContentTitle(title).bigText(bigText))
@@ -77,7 +93,8 @@ object Notifier {
         val intent = Intent(c, SourcesActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val pi = PendingIntent.getActivity(c, id, intent, FLAGS)
         val n = Notification.Builder(c, channel)
-            .setSmallIcon(android.R.drawable.ic_dialog_alert)
+            .setSmallIcon(R.drawable.ic_stat_notice)
+            .setColor(Color.parseColor("#D1495B"))
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().setBigContentTitle(title).bigText(text))

@@ -17,6 +17,17 @@ class KeywordsActivity : Activity() {
         val content = Ui.scaffold(this, "키워드 수정/등록")
 
         content.addView(
+            Ui.text(
+                this,
+                "키워드를 새로 추가해도 이미 올라와 있던 공지는 알림이 오지 않아요. 아래 버튼을 누르면 지금 목록에 있는 공지 중 키워드에 맞는 것을 알림 내역에 넣어 드립니다.",
+                13f, false, Ui.GRAY
+            ),
+            Ui.matchWrap(this)
+        )
+        val scan = Ui.smallButton(this, "🔎 기존 공지에서 찾기", Ui.BLUE) { scanExisting() }
+        scan.textSize = 16f
+        content.addView(scan, Ui.matchWrap(this, 8))
+        content.addView(
             section(
                 "✅ 알림 받을 키워드",
                 "공지 제목에 이 단어가 하나라도 들어 있으면 알림을 보냅니다. 기관마다 따로 정하려면 [기관 수정/등록]의 [키워드] 버튼을 쓰세요.",
@@ -32,6 +43,24 @@ class KeywordsActivity : Activity() {
             ),
             Ui.matchWrap(this, 16)
         )
+    }
+
+    private fun scanExisting() {
+        Toast.makeText(this, "기존 공지를 검사하는 중입니다. 잠시만 기다려 주세요...", Toast.LENGTH_LONG).show()
+        Thread {
+            val msg = try {
+                Checker.scanExisting(this)
+            } catch (e: Exception) {
+                "오류: ${e.message}"
+            }
+            runOnUiThread {
+                AlertDialog.Builder(this)
+                    .setTitle("기존 공지 검사 결과")
+                    .setMessage(msg)
+                    .setPositiveButton("확인", null)
+                    .show()
+            }
+        }.start()
     }
 
     private fun section(

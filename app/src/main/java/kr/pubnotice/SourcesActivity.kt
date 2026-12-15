@@ -2,6 +2,8 @@ package kr.pubnotice
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
@@ -91,22 +93,40 @@ class SourcesActivity : Activity() {
                 card.addView(Ui.text(this, msg, 12f, true, Ui.RED))
             }
 
-            val btns = LinearLayout(this)
-            btns.orientation = LinearLayout.HORIZONTAL
-            fun addBtn(label: String, color: Int, action: () -> Unit) {
+            fun makeRow(): LinearLayout {
+                val r = LinearLayout(this)
+                r.orientation = LinearLayout.HORIZONTAL
+                return r
+            }
+
+            fun addBtn(row: LinearLayout, label: String, color: Int, action: () -> Unit) {
                 val b = Ui.smallButton(this, label, color, action)
                 b.textSize = 13f
                 val p = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 p.marginEnd = Ui.dp(this, 5)
-                btns.addView(b, p)
+                row.addView(b, p)
             }
-            addBtn("테스트", Ui.BLUE) { testSource(s) }
-            addBtn("키워드", Ui.GREEN) { keywordDialog(s) }
-            addBtn("수정", Ui.GRAY) { editDialog(s) }
-            addBtn("삭제", Ui.RED) { confirmDelete(s) }
-            card.addView(btns, Ui.matchWrap(this, 8))
+
+            val row1 = makeRow()
+            addBtn(row1, "🌐 사이트 열기", Ui.BLUE) { openSite(s.url) }
+            addBtn(row1, "테스트", Ui.BLUE) { testSource(s) }
+            card.addView(row1, Ui.matchWrap(this, 8))
+
+            val row2 = makeRow()
+            addBtn(row2, "키워드", Ui.GREEN) { keywordDialog(s) }
+            addBtn(row2, "수정", Ui.GRAY) { editDialog(s) }
+            addBtn(row2, "삭제", Ui.RED) { confirmDelete(s) }
+            card.addView(row2, Ui.matchWrap(this, 6))
 
             listBox.addView(card, Ui.matchWrap(this, 10))
+        }
+    }
+
+    private fun openSite(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (e: Exception) {
+            Toast.makeText(this, "주소를 열 수 없습니다.", Toast.LENGTH_SHORT).show()
         }
     }
 
