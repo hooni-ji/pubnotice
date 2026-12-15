@@ -56,6 +56,11 @@ object Deadline {
         }
     }
 
+    fun fmtDay(day: Long): String {
+        val d = LocalDate.ofEpochDay(day)
+        return "%04d.%02d.%02d".format(d.year, d.monthValue, d.dayOfMonth)
+    }
+
     fun format(d: LocalDate): String = "${d.monthValue}월 ${d.dayOfMonth}일"
 
     fun dday(day: Long): String {

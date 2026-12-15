@@ -19,7 +19,9 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import java.text.SimpleDateFormat
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.util.Date
 import java.util.Locale
 
@@ -92,9 +94,16 @@ class HistoryActivity : Activity() {
     }
 
     private fun load() {
-        items = History.all(this)
+        items = History.all(this).sortedWith(
+            compareByDescending<Item> { sortDay(it) }.thenByDescending { it.time }
+        ).toMutableList()
         selected.retainAll(items.map { it.id }.toSet())
     }
+
+    /** 정렬 기준일: 기관이 올린 작성일, 없으면 알림 받은 날 */
+    private fun sortDay(x: Item): Long =
+        if (x.postDay > 0L) x.postDay
+        else Instant.ofEpochMilli(x.time).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
 
     private fun applyFilter() {
         shown = items.filter {
@@ -133,9 +142,9 @@ class HistoryActivity : Activity() {
 
     private fun renderBar() {
         info.text = if (shown.size == items.size) {
-            "총 ${items.size}개 / 최대 ${History.MAX}개 · 넘으면 즐겨찾기 아닌 오래된 알림부터 자동 삭제"
+            "총 ${items.size}개 / 최대 ${History.MAX}개 · 작성일 최신순 · 넘으면 오래된 알림부터 자동 삭제"
         } else {
-            "표시 ${shown.size}개 (전체 ${items.size}개) / 최대 ${History.MAX}개"
+            "표시 ${shown.size}개 (전체 ${items.size}개) / 최대 ${History.MAX}개 · 작성일 최신순"
         }
         bar.removeAllViews()
         if (!selectMode) {
@@ -190,9 +199,19 @@ class HistoryActivity : Activity() {
             t.maxLines = 2
             t.ellipsize = TextUtils.TruncateAt.END
             col.addView(t)
-            col.addView(
-                Ui.text(this, "${item.source} · ${fmt.format(Date(item.time))}", 12f, false, Ui.GRAY)
-            )
+            val meta = LinearLayout(this)
+            meta.orientation = LinearLayout.HORIZONTAL
+            meta.gravity = Gravity.CENTER_VERTICAL
+            val pill = Ui.text(this, item.source, 11f, true, Color.WHITE)
+            pill.background = Ui.solid(this, Ui.BLUE, 8)
+            pill.setPadding(Ui.dp(this, 8), Ui.dp(this, 2), Ui.dp(this, 8), Ui.dp(this, 2))
+            meta.addView(pill)
+            val postText = if (item.postDay > 0L) "작성일 ${Deadline.fmtDay(item.postDay)}" else "작성일 확인 불가"
+            val dateTv = Ui.text(this, postText, 12f, false, Ui.INK)
+            dateTv.setPadding(Ui.dp(this, 8), 0, 0, 0)
+            meta.addView(dateTv)
+            col.addView(meta, Ui.matchWrap(this, 4))
+            col.addView(Ui.text(this, "알림 ${fmt.format(Date(item.time))}", 11f, false, Ui.GRAY))
             if (item.deadlineDay > 0L) {
                 col.addView(
                     Ui.text(
@@ -261,7 +280,9 @@ class HistoryActivity : Activity() {
 
     private fun detailText(item: Item, blankMsg: String): String {
         val sb = StringBuilder()
+        val postText = if (item.postDay > 0L) Deadline.fmtDay(item.postDay) else "확인 불가"
         sb.append("기관: ${item.source}\n")
+        sb.append("작성일: $postText\n")
         sb.append("알림 시각: ${fmt.format(Date(item.time))}\n")
         sb.append("걸린 키워드: ${item.keyword}\n")
         if (item.deadlineDay > 0L) {

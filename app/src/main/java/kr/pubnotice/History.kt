@@ -16,7 +16,8 @@ data class Item(
     val fav: Boolean = false,
     val body: String = "",          // "" = 아직 없음, "-" = 미리보기 미지원 게시판
     val deadlineDay: Long = 0L,     // 마감일(epochDay), 0 = 없음
-    val reminded: Boolean = false
+    val reminded: Boolean = false,
+    val postDay: Long = 0L          // 기관이 올린 작성일(epochDay), 0 = 알 수 없음
 )
 
 object History {
@@ -37,7 +38,8 @@ object History {
                         o.getString("id"), o.getLong("time"), o.optString("source"),
                         o.optString("title"), o.optString("link"), o.optString("keyword"),
                         o.optBoolean("read", false), o.optBoolean("fav", false),
-                        o.optString("body"), o.optLong("deadline", 0L), o.optBoolean("reminded", false)
+                        o.optString("body"), o.optLong("deadline", 0L), o.optBoolean("reminded", false),
+                        o.optLong("post", 0L)
                     )
                 )
             }
@@ -53,7 +55,7 @@ object History {
                 JSONObject().put("id", x.id).put("time", x.time).put("source", x.source)
                     .put("title", x.title).put("link", x.link).put("keyword", x.keyword)
                     .put("read", x.read).put("fav", x.fav).put("body", x.body)
-                    .put("deadline", x.deadlineDay).put("reminded", x.reminded)
+                    .put("deadline", x.deadlineDay).put("reminded", x.reminded).put("post", x.postDay)
             )
         }
         sp(c).edit().putString(KEY, arr.toString()).apply()
@@ -63,13 +65,13 @@ object History {
     @Synchronized
     fun add(
         c: Context, source: String, title: String, link: String, keyword: String,
-        body: String, deadlineDay: Long
+        body: String, deadlineDay: Long, postDay: Long = 0L
     ): String {
         val list = all(c)
         val id = UUID.randomUUID().toString()
         list.add(
             0,
-            Item(id, System.currentTimeMillis(), source, title, link, keyword, false, false, body, deadlineDay, false)
+            Item(id, System.currentTimeMillis(), source, title, link, keyword, false, false, body, deadlineDay, false, postDay)
         )
         list.sortByDescending { it.time }
         while (list.size > MAX) {

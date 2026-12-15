@@ -2,9 +2,10 @@ package kr.pubnotice
 
 import android.content.Context
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Element
 import java.time.LocalDate
 
-data class Notice(val title: String, val link: String)
+data class Notice(val title: String, val link: String, val postDay: Long = 0L)
 
 object Checker {
     private const val UA =
@@ -34,19 +35,76 @@ object Checker {
             val title = a.text().replace(Regex("\\s+"), " ").trim()
             if (title.length < 5) continue
             val inCell = a.parents().any { it.tagName() == "td" }
+            val pd = findPostDate(a, title)
 
             if (href.startsWith("javascript", true)) {
                 // 상세 주소를 알 수 없는 게시판: 제목으로 구분하고 목록 페이지를 엽니다.
-                if (inCell) out.putIfAbsent("js:$title", Notice(title, url))
+                if (inCell) out.putIfAbsent("js:$title", Notice(title, url, pd))
                 continue
             }
             val abs = a.absUrl("href")
             if (abs.isEmpty()) continue
             if (POST.containsMatchIn(abs) || inCell) {
-                out.putIfAbsent(abs, Notice(title, abs))
+                out.putIfAbsent(abs, Notice(title, abs, pd))
             }
         }
         return out.values.toList()
+    }
+
+    // ---------- 목록의 작성일 추출 ----------
+    private val FULL_DATE = Regex("(\\d{4})\\s*[.\\-/년]\\s*(\\d{1,2})\\s*[.\\-/월]\\s*(\\d{1,2})")
+    private val SHORT_DATE = Regex("(?<!\\d)(\\d{2})[.\\-/](\\d{1,2})[.\\-/](\\d{1,2})(?!\\d)")
+    private val MD_DATE = Regex("(?<![\\d.\\-/])(\\d{1,2})[.\\-/](\\d{1,2})(?![\\d.\\-/])")
+
+    private fun toDay(y: Int, m: Int, d: Int): Long =
+        try {
+            LocalDate.of(y, m, d).toEpochDay()
+        } catch (e: Exception) {
+            0L
+        }
+
+    /** 목록의 한 줄(행) 텍스트에서 작성일을 찾습니다. 못 찾으면 0. */
+    private fun findPostDate(a: Element, title: String): Long {
+        val tr = a.closest("tr")
+        var e: Element? = tr ?: a.parent()
+        var level = 0
+        while (e != null && level < 4) {
+            val t = e.text().replace(Regex("\\s+"), " ")
+            if (t.length > 400) break
+            val d = parseDate(t.replace(title, " "))
+            if (d != 0L) return d
+            if (tr != null) break
+            e = e.parent()
+            level++
+        }
+        return 0L
+    }
+
+    private fun parseDate(text: String): Long {
+        for (m in FULL_DATE.findAll(text)) {
+            val y = m.groupValues[1].toInt()
+            if (y in 2000..2100) {
+                val r = toDay(y, m.groupValues[2].toInt(), m.groupValues[3].toInt())
+                if (r != 0L) return r
+            }
+        }
+        for (m in SHORT_DATE.findAll(text)) {
+            val y = m.groupValues[1].toInt()
+            if (y in 20..40) {
+                val r = toDay(2000 + y, m.groupValues[2].toInt(), m.groupValues[3].toInt())
+                if (r != 0L) return r
+            }
+        }
+        val today = LocalDate.now()
+        for (m in MD_DATE.findAll(text)) {
+            val mo = m.groupValues[1].toInt()
+            val d = m.groupValues[2].toInt()
+            var r = toDay(today.year, mo, d)
+            if (r == 0L) continue
+            if (r > today.toEpochDay() + 7) r = toDay(today.year - 1, mo, d)
+            if (r != 0L) return r
+        }
+        return 0L
     }
 
     /** 공지 상세 페이지에서 본문 텍스트를 추정해 가져옵니다. (사이트마다 달라 정확하지 않을 수 있음) */
@@ -100,6 +158,7 @@ object Checker {
         val dlText = if (dl != null) "마감(추정) ${Deadline.format(dl)}" else ""
         val big = StringBuilder()
         big.append(n.title).append("\n\n").append(sub)
+        if (n.postDay > 0L) big.append("\n작성일 ").append(Deadline.fmtDay(n.postDay))
         if (dlText.isNotEmpty()) big.append("\n").append(dlText)
         if (bodyText.isNotEmpty()) big.append("\n\n").append(bodyText.take(200))
 
@@ -108,7 +167,7 @@ object Checker {
             if (dlText.isNotEmpty()) "$sub · $dlText" else sub,
             n.link, n.link.hashCode(), big.toString(), s.url
         )
-        History.add(c, s.name, n.title, n.link, kw, body.take(2000), dl?.toEpochDay() ?: 0L)
+        History.add(c, s.name, n.title, n.link, kw, body.take(2000), dl?.toEpochDay() ?: 0L, n.postDay)
     }
 
     /** 마감이 가까운 공지를 다시 한 번 알려줍니다. */
@@ -164,7 +223,7 @@ object Checker {
                     val body = loadBody(s, n)
                     val bodyText = if (body == "-") "" else body
                     val dl = Deadline.find(n.title + " " + bodyText, LocalDate.now())
-                    History.add(c, s.name, n.title, n.link, kw, body.take(2000), dl?.toEpochDay() ?: 0L)
+                    History.add(c, s.name, n.title, n.link, kw, body.take(2000), dl?.toEpochDay() ?: 0L, n.postDay)
                     a++
                 }
                 // 지금 목록의 공지는 '본 공지'로 기록해, 이후에는 새로 올라온 글만 알림을 보냅니다.
