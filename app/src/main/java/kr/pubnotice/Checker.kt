@@ -9,7 +9,15 @@ data class Notice(val title: String, val link: String, val postDay: Long = 0L)
 
 object Checker {
     private const val UA =
-        "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Mobile Safari/537.36"
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+
+    private fun connect(url: String, timeoutMs: Int = 20000) =
+        Jsoup.connect(url)
+            .userAgent(UA)
+            .header("Accept-Language", "ko-KR,ko;q=0.9,en;q=0.6")
+            .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+            .timeout(timeoutMs)
+            .followRedirects(true)
 
     // 게시글 상세 링크로 보이는 주소 패턴
     private val POST = Regex(
@@ -27,7 +35,7 @@ object Checker {
 
     /** 게시판 목록 페이지에서 공지 제목과 링크를 추출합니다 (사이트 구조 자동 인식). */
     fun fetch(url: String): List<Notice> {
-        val doc = Jsoup.connect(url).userAgent(UA).timeout(20000).followRedirects(true).get()
+        val doc = connect(url).get()
         val out = LinkedHashMap<String, Notice>()
         val inTable = HashSet<String>()   // 표(table) 안에 있는 링크의 키
         for (a in doc.select("a[href]")) {
@@ -120,9 +128,41 @@ object Checker {
         return 0L
     }
 
+    /** 사이트가 앱에 어떤 페이지를 돌려주는지 확인하는 진단 정보를 만듭니다. */
+    fun diagnose(url: String): String {
+        val res = connect(url).ignoreHttpErrors(true).execute()
+        val doc = res.parse()
+        val sb = StringBuilder()
+        sb.append("상태 코드: ${res.statusCode()}\n")
+        sb.append("최종 주소: ${res.url()}\n")
+        sb.append("페이지 제목: ${doc.title()}\n")
+        val anchors = doc.select("a[href]")
+        fun inTable(a: Element) = a.parents().any { it.tagName() == "table" }
+        val pop = anchors.count { it.closest("[class*=popup],[id*=popup],[class*=Popup],[id*=Popup]") != null }
+        sb.append("링크 ${anchors.size}개 · 표 ${doc.select("table").size}개 · 표 안 링크 ${anchors.count { inTable(it) }}개 · 팝업 링크 ${pop}개\n")
+        if (anchors.size < 10) {
+            sb.append("본문 일부: ${doc.body()?.text()?.take(200) ?: ""}\n")
+        }
+        fun dump(title: String, list: List<Element>, max: Int) {
+            sb.append("\n$title\n")
+            var n = 0
+            for (a in list) {
+                val t = a.text().replace(Regex("\\s+"), " ").trim()
+                if (t.length < 3) continue
+                sb.append("• ${t.take(30)}\n   → ${a.attr("href").takeLast(70)}\n")
+                n++
+                if (n >= max) break
+            }
+            if (n == 0) sb.append("(없음)\n")
+        }
+        dump("표 안 링크 (앞 10개)", anchors.filter { inTable(it) }, 10)
+        dump("표 밖 링크 (앞 8개)", anchors.filter { !inTable(it) }, 8)
+        return sb.toString()
+    }
+
     /** 공지 상세 페이지에서 본문 텍스트를 추정해 가져옵니다. (사이트마다 달라 정확하지 않을 수 있음) */
     fun fetchBody(url: String): String {
-        val doc = Jsoup.connect(url).userAgent(UA).timeout(15000).followRedirects(true).get()
+        val doc = connect(url, 15000).get()
         doc.select("script,style,nav,header,footer,form,select,.gnb,.lnb,#gnb,#lnb,.snb,.location,.breadcrumb,.paging,.pagination,.btn_area,.btnArea").remove()
         for (sel in BODY_SELECTORS) {
             val e = doc.selectFirst(sel) ?: continue

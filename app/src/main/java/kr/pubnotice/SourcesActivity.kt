@@ -10,7 +10,9 @@ import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.Switch
+import android.widget.TextView
 import android.widget.Toast
 
 class SourcesActivity : Activity() {
@@ -108,8 +110,9 @@ class SourcesActivity : Activity() {
             }
 
             val row1 = makeRow()
-            addBtn(row1, "🌐 사이트 열기", Ui.BLUE) { openSite(s.url) }
+            addBtn(row1, "🌐 열기", Ui.BLUE) { openSite(s.url) }
             addBtn(row1, "테스트", Ui.BLUE) { testSource(s) }
+            addBtn(row1, "진단", Ui.GRAY) { diagnoseSource(s) }
             card.addView(row1, Ui.matchWrap(this, 8))
 
             val row2 = makeRow()
@@ -205,6 +208,28 @@ class SourcesActivity : Activity() {
             }
             .setNegativeButton("취소", null)
             .show()
+    }
+
+    private fun diagnoseSource(s: Source) {
+        Toast.makeText(this, "진단 중...", Toast.LENGTH_SHORT).show()
+        Thread {
+            val msg = try {
+                Checker.diagnose(s.url)
+            } catch (e: Exception) {
+                "접속 실패: ${e.javaClass.simpleName}\n${e.message}"
+            }
+            runOnUiThread {
+                val tv = TextView(this)
+                tv.text = msg
+                tv.textSize = 12f
+                tv.setTextIsSelectable(true)
+                tv.setPadding(Ui.dp(this, 20), Ui.dp(this, 14), Ui.dp(this, 20), Ui.dp(this, 8))
+                val sv = ScrollView(this)
+                sv.addView(tv)
+                AlertDialog.Builder(this).setTitle("${s.name} 진단").setView(sv)
+                    .setPositiveButton("확인", null).show()
+            }
+        }.start()
     }
 
     private fun testSource(s: Source) {
