@@ -29,26 +29,39 @@ object Checker {
     fun fetch(url: String): List<Notice> {
         val doc = Jsoup.connect(url).userAgent(UA).timeout(20000).followRedirects(true).get()
         val out = LinkedHashMap<String, Notice>()
+        val inTable = HashSet<String>()   // 표(table) 안에 있는 링크의 키
         for (a in doc.select("a[href]")) {
             val href = a.attr("href").trim()
             if (href.isEmpty() || href.startsWith("#") || href.startsWith("mailto", true)) continue
+            // 팝업·배너 영역의 링크는 공지 목록이 아니므로 제외합니다.
+            if (a.closest("[class*=popup],[id*=popup],[class*=Popup],[id*=Popup]") != null) continue
             val title = a.text().replace(Regex("\\s+"), " ").trim()
+                .replace(Regex("\\s*(새로운글|새글|NEW|new)$"), "").trim()
             if (title.length < 5) continue
             val inCell = a.parents().any { it.tagName() == "td" }
             val pd = findPostDate(a, title)
 
+            val key: String
+            val notice: Notice
             if (href.startsWith("javascript", true)) {
                 // 상세 주소를 알 수 없는 게시판: 제목으로 구분하고 목록 페이지를 엽니다.
-                if (inCell) out.putIfAbsent("js:$title", Notice(title, url, pd))
-                continue
+                if (!inCell) continue
+                key = "js:$title"
+                notice = Notice(title, url, pd)
+            } else {
+                val abs = a.absUrl("href")
+                if (abs.isEmpty()) continue
+                if (!(POST.containsMatchIn(abs) || inCell)) continue
+                key = abs
+                notice = Notice(title, abs, pd)
             }
-            val abs = a.absUrl("href")
-            if (abs.isEmpty()) continue
-            if (POST.containsMatchIn(abs) || inCell) {
-                out.putIfAbsent(abs, Notice(title, abs, pd))
+            if (out.putIfAbsent(key, notice) == null && a.parents().any { it.tagName() == "table" }) {
+                inTable.add(key)
             }
         }
-        return out.values.toList()
+        // 게시판 표가 있으면(3건 이상) 표 안의 공지만 사용해, 표 밖의 배너·바로가기 링크가 섞이지 않게 합니다.
+        val tableOnly = out.filterKeys { inTable.contains(it) }
+        return if (tableOnly.size >= 3) tableOnly.values.toList() else out.values.toList()
     }
 
     // ---------- 목록의 작성일 추출 ----------

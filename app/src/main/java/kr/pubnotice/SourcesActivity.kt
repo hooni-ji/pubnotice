@@ -215,7 +215,10 @@ class SourcesActivity : Activity() {
                 if (l.isEmpty()) {
                     "공지 목록을 찾지 못했습니다.\n공지사항 '목록' 페이지 주소인지 확인해 주세요."
                 } else {
-                    "공지 ${l.size}건을 읽었습니다.\n\n" + l.take(5).joinToString("\n") { "• " + it.title }
+                    "공지 ${l.size}건을 읽었습니다. (위에서부터 10건)\n\n" + l.take(10).joinToString("\n") {
+                        val d = if (it.postDay > 0L) " [" + Deadline.fmtDay(it.postDay) + "]" else ""
+                        "• " + it.title + d
+                    }
                 }
             } catch (e: Exception) {
                 "접속 실패 (${e.javaClass.simpleName})\n주소와 인터넷 연결을 확인해 주세요."
